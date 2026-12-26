@@ -43,25 +43,59 @@ export async function withSite(cwd, place, use, { reuse } = {}) {
   } finally { stop(); process.off("SIGINT", quit); process.off("SIGTERM", quit); }
 }
 
-/** The opening view and each landmark, one after another in one browser. */
-export async function pictures(site, place, landmarks, out) {
+/** The opening view and each landmark, one after another in one browser. `around` adds one from behind, and one from high above in case neighbors stand in the way. */
+export async function pictures(site, place, landmarks, out, { opening = true, around = false } = {}) {
   const { chromium } = await import("playwright-core"), made = [];
   mkdirSync(out, { recursive: true });
   const browser = await chromium.launch({ channel: process.env.CHANNEL, args: ["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"] });
   try {
     const page = await (await browser.newContext({ viewport: { width: 1200, height: 750 } })).newPage();
-    for (const [i, l] of [{ name: "Opening view" }, ...landmarks].entries()) {
+    for (const [i, l] of [...(opening ? [{ name: "Opening view" }] : []), ...landmarks].entries()) {
       const file = `${i}.jpg`;
       try {
         await page.goto(`${site}/${place}${l.id ? `?building=${encodeURIComponent(l.id)}` : ""}`);
         await page.getByRole("status").first().waitFor({ state: "detached", timeout: 40_000 });
         await wait(4500);
         await page.screenshot({ path: join(out, file), type: "jpeg", quality: 80 });
-        made.push({ name: l.name, file });
+        const more = [], press = async (key, times) => { for (let k = 0; k < times; k++) await page.getByLabel(/^3D map of/).press(`Shift+${key}`); };
+        if (around) for (const side of ["back", "above"]) {
+          // Straight down is where the view stops, so a few steps back from there.
+          if (side === "back") await press("ArrowRight", 20); else { await press("ArrowUp", 20); await press("ArrowDown", 3); }
+          await wait(1800);
+          more.push(`${i}-${side}.jpg`);
+          await page.screenshot({ path: join(out, more.at(-1)), type: "jpeg", quality: 80 });
+        }
+        made.push({ name: l.name, file, more });
       } catch (e) { made.push({ name: l.name, problem: e.message.split("\n")[0] }); }
     }
   } finally { await browser.close(); }
   return made;
+}
+
+/** Flies the whole tour like a visitor, up to the badge. Says how far it came, and keeps a picture of the end. */
+export async function tour(site, place, stops, out) {
+  const { chromium } = await import("playwright-core"), browser = await chromium.launch({ channel: process.env.CHANNEL, args: ["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"] });
+  let seen = 0, page;
+  mkdirSync(out, { recursive: true });
+  const shot = async () => { try { await page.screenshot({ path: join(out, "tour.jpg"), type: "jpeg", quality: 80 }); } catch { /* the page is gone */ } };
+  try {
+    page = await (await browser.newContext({ viewport: { width: 1200, height: 750 } })).newPage();
+    await page.goto(`${site}/${place}`);
+    await page.getByRole("button", { name: /^Tour the top 5 landmarks/ }).click({ timeout: 60_000 });
+    for (; seen < stops; seen++) {
+      await page.getByText(`${seen + 1} of ${stops} visited`, { exact: true }).first().waitFor({ timeout: 45_000 });
+      if (seen + 1 < stops) await page.getByRole("button", { name: /^Next: / }).first().click({ timeout: 10_000 });
+    }
+    await page.getByRole("dialog").getByText("You visited all five!").waitFor({ timeout: 20_000 });
+    await wait(1500);
+    return { ok: true, seen };
+  } catch (e) { return { ok: false, seen, problem: e.message.split("\n")[0] }; } finally { if (page) await shot(); await browser.close(); }
+}
+/** All pictures of a place on one sheet, two in a row, so one look is enough. */
+export async function sheet(files, to) {
+  const { default: sharp } = await import("sharp"), W = 960, H = 600;
+  const tiles = await Promise.all(files.map(async (f, i) => ({ input: await sharp(f).resize(W, H, { fit: "cover" }).toBuffer(), left: (i % 2) * W, top: Math.floor(i / 2) * H })));
+  await sharp({ create: { width: W * 2, height: H * Math.ceil(files.length / 2), channels: 3, background: "#ffffff" } }).composite(tiles).jpeg({ quality: 82 }).toFile(to);
 }
 
 /** Every contributed shape in a place, with its height and where both came from. */
