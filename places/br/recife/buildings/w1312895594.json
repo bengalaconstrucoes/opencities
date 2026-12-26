@@ -1,0 +1,18 @@
+{
+  "id": "w1312895594",
+  "name": "Novotel Recife Marina",
+  "by": "bengalaconstrucoes",
+  "facts": {
+    "height": {
+      "value": 20,
+      "source": "https://construtoratecla.com.br/empreendimentos-tecl/novotel-recife-marina",
+      "checked": "2026-12-25"
+    }
+  },
+  "shapeSources": [
+    "https://www.openstreetmap.org/way/1312895594",
+    "https://www.folhape.com.br/economia/novotel-recife-marina/345797"
+  ],
+  "notes": "Ship-shaped hotel, 5 floors, 150 m long, facade inclined 59 degrees. Height ~20 m estimated from 5 floors. Glass facade from press photos. Drawn as a horizontal 3D model (models/novotel-recife-marina.json).",
+  "sections": []
+}
